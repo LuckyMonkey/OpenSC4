@@ -85,3 +85,25 @@ Do not publish the bake or a modified checkout until applicable terms are review
   ownership for each simulated subsystem, and renderer overlays. Keep
   Hometown's original simulator as a separate baseline.
 - Do not publish Hometown code or assets without appropriate permissions.
+
+## Automated native gate
+
+Branch workflow: `.github/workflows/hometown-native.yml`. It builds the pinned
+OpenGlassBox commit `fd7d91891191ba3603723adccbba282fce74c846` on Ubuntu and runs
+`node tools/hometown_native_smoke.mjs`. The fixture is invented and requires
+neither Hometown nor SC4 assets. The gate checks the backend revision, exact
+clock advancement, imported counts, grid shape and sum, traffic payload,
+positive synthetic emissions, repeatability of reported outputs and the
+expected 300-unit monthly tax on 400 capacity units at 9%.
+A successful job uploads its JSON report. Workflow creation is not evidence
+of a successful run; check the Actions log before marking the gate passed.
+
+Local native smoke (after building helper):
+
+```bash
+node tools/hometown_native_smoke.mjs
+```
+
+The bridge now rejects either dimension above 1024 cells as well as total
+area above 262144 cells; build helper resolves the library runtime path
+absolutely. The full-city persistence and real-world import gates remain open.
