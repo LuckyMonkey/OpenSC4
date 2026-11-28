@@ -27,6 +27,7 @@ if [[ ! -f "$ogb_root/include/OpenGlassBox/Simulation.hpp" || ! -f "$ogb_root/bu
     exit 2
 fi
 
+ogb_root="$(cd "$ogb_root" && pwd -P)"
 commit="$(git -C "$ogb_root" rev-parse HEAD)"
 mkdir -p "$(dirname "$output")"
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
