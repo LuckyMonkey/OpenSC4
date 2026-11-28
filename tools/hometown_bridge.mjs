@@ -24,7 +24,7 @@ export function canonicalize(world, graph) {
   // One padding cell on each side. Keep continuous graph positions rather
   // than merging every intersection that falls in the same 16m cell.
   const width = Math.ceil(w / TILE) + 2, height = Math.ceil(h / TILE) + 2;
-  if (width * height > MAX_CELLS) throw new Error('Map too large for initial engine; use a smaller bake');
+  if (width > 1024 || height > 1024 || width * height > MAX_CELLS) throw new Error('Map too large for initial engine; use a smaller bake');
   const pos = (x, z) => {
     x = finite(x, 'x'); z = finite(z, 'z');
     if (Math.abs(x) > w/2 + 0.2 || Math.abs(z) > h/2 + 0.2)
@@ -101,7 +101,26 @@ export function decode(stdout, expected) {
   });
 }
 
-function run(city, days) {
+export function verifyReport(city, days, hello, init, advance, pollution, traffic) {
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  check(hello?.backend_id === 'openglassbox-sidecar-v1', 'Unexpected backend');
+  check(hello.capabilities?.external_commit?.startsWith('fd7d918'), 'Unpinned engine revision');
+  check(init.city?.buildings === city.entities.length, 'Building count mismatch');
+  check(Number.isInteger(init.city?.anchored_buildings) && init.city.anchored_buildings <= city.entities.length && init.city.anchored_buildings >= 0, 'Invalid anchored count');
+  check(advance.stats?.tick - init.city.tick === days * 1440, 'Simulation clock did not advance as expected');
+  const l = pollution.layer, t = traffic.traffic;
+  check(l?.w === city.dimensions.width && l?.h === city.dimensions.height &&
+    l.data?.length === l.w * l.h, 'Invalid pollution grid');
+  check(l.data.every(v => Number.isSafeInteger(v) && v >= 0) &&
+    l.data.reduce((a,b) => a+b,0) === l.total, 'Invalid pollution total');
+  check(t?.segments?.length === city.networks.road.edges.length &&
+    t.segments.every(row => row.length === 6 && row.every(Number.isFinite)), 'Invalid traffic segment count or values');
+  check(Number.isFinite(advance.funds) && advance.months?.length === Math.floor(days/30), 'Invalid budget result');
+  return { status:'passed', ticks:days*1440, buildings:init.city.buildings,
+    anchored_buildings:init.city.anchored_buildings, road_segments:t.segments.length };
+}
+
+export function run(city, days) {
   const calls = requests(city, days);
   const sidecar = fileURLToPath(new URL('../sc4-lab/adapters/openglassbox/openglassbox_sidecar.py', import.meta.url));
   const child = spawnSync('python3', [sidecar], {
@@ -113,6 +132,7 @@ function run(city, days) {
   const [hello, init, advance, pollution, traffic] = decode(child.stdout, calls);
   return { schema: 'hometown-openglassbox.report.v1', provenance: city.provenance,
     dimensions: city.dimensions, hello, init, advance, pollution, traffic,
+    verification: verifyReport(city, days, hello, init, advance, pollution, traffic),
     caveats: ['No SC4 assets loaded', 'Taxable bases and capacities are estimates',
       'Pollution sources and upkeep are missing, not observed zero',
       'No full-city save/load or interactive editing in this milestone'] };
@@ -142,6 +162,14 @@ function selfTest() {
   assert.equal(decode(fake, calls).length, 6);
   assert.throws(() => decode(fake.split('\n').slice(1).join('\n'), calls), /count/);
   assert.throws(() => decode(fake.replace('"request_id":1','"request_id":99'), calls), /failure/);
+  assert.throws(() => canonicalize({...world, width:17000, depth:16}, graph), /too large/);
+  const hello = {backend_id:'openglassbox-sidecar-v1', capabilities:{external_commit:'fd7d918-test'}};
+  const init = {city:{buildings:2, anchored_buildings:2, tick:0}};
+  const advance = {stats:{tick:1440}, funds:50000, months:[]};
+  const pollution = {layer:{w:12,h:12,data:Array(144).fill(0),total:0}};
+  const traffic = {traffic:{segments:[[1,1,2,2,0,0]]}};
+  assert.equal(verifyReport(city,1,hello,init,advance,pollution,traffic).status,'passed');
+  assert.throws(() => verifyReport(city,1,hello,init,{...advance,stats:{tick:0}},pollution,traffic), /clock/);
   console.log('Importer and protocol self-test passed (synthetic fixture; native engine not exercised)');
 }
 
